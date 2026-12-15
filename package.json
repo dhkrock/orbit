@@ -1,0 +1,21 @@
+{
+  "name": "orbit",
+  "version": "1.0.0",
+  "description": "A gravity-slingshot puzzle game for the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "rolldown tests/physics.test.ts -o .test-build/physics.test.mjs -f esm --platform node --log-level warn && node --test .test-build/physics.test.mjs",
+    "solve": "rolldown scripts/solve.ts -o .test-build/solve.mjs -f esm --platform node --log-level warn && node .test-build/solve.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "rolldown": "^1.5.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3"
+  },
+  "private": true,
+  "type": "module"
+}
