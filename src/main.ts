@@ -21,13 +21,28 @@ const attemptsEl = $<HTMLElement>("#attempts");
 
 type Progress = Record<string, { done: boolean; stars: number; attempts: number }>;
 const progress: Progress = (() => {
+  // a save from an old version, or edited by hand, shouldn't stop the game from starting
+  const out: Progress = {};
   try {
-    return JSON.parse(localStorage.getItem(SAVE_KEY) ?? "{}");
+    const raw = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "{}");
+    for (const l of LEVELS) {
+      const r = raw?.[l.id];
+      if (!r || typeof r !== "object") continue;
+      const stars = Math.max(0, Math.min(l.stars.length, Math.floor(Number(r.stars)) || 0));
+      out[l.id] = { done: r.done === true, stars, attempts: Math.max(0, Math.floor(Number(r.attempts)) || 0) };
+    }
   } catch {
-    return {};
+    /* unreadable or storage turned off: start fresh */
   }
+  return out;
 })();
-const save = () => localStorage.setItem(SAVE_KEY, JSON.stringify(progress));
+const save = () => {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(progress));
+  } catch {
+    /* storage full or turned off: progress lasts until the tab closes */
+  }
+};
 
 let levelIndex = 0;
 let scene: Scene;
@@ -79,6 +94,8 @@ function renderList() {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       loadLevel(i);
+      // the list was redrawn; a keyboard user stays on the plate they picked
+      if (e.detail === 0) levelList.querySelectorAll("a")[i]?.focus();
     });
     li.append(a);
     levelList.append(li);
@@ -142,17 +159,19 @@ function toWorld(e: PointerEvent): Vec {
 }
 
 let dragFrom: Vec | null = null;
+let dragPointer = -1; // the finger or mouse doing the aiming; a second finger is ignored
 
 canvas.addEventListener("pointerdown", (e) => {
-  if (scene.flight?.outcome === "flying") return;
+  if (dragging || scene.flight?.outcome === "flying") return;
   if (scene.flight) reset();
   canvas.setPointerCapture(e.pointerId);
   dragging = true;
+  dragPointer = e.pointerId;
   dragFrom = toWorld(e);
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  if (!dragging || !dragFrom) return;
+  if (!dragging || !dragFrom || e.pointerId !== dragPointer) return;
   const p = toWorld(e);
   // slingshot: pull back, fly forward
   const dx = dragFrom.x - p.x;
@@ -164,7 +183,7 @@ canvas.addEventListener("pointermove", (e) => {
 });
 
 const endDrag = (e: PointerEvent) => {
-  if (!dragging || !dragFrom) return;
+  if (!dragging || !dragFrom || e.pointerId !== dragPointer) return;
   dragging = false;
   const p = toWorld(e);
   if (Math.hypot(p.x - dragFrom.x, p.y - dragFrom.y) < 8) {
@@ -176,9 +195,15 @@ const endDrag = (e: PointerEvent) => {
   fire();
 };
 canvas.addEventListener("pointerup", endDrag);
-canvas.addEventListener("pointercancel", () => { dragging = false; dragFrom = null; });
+canvas.addEventListener("pointercancel", (e) => { if (e.pointerId === dragPointer) { dragging = false; dragFrom = null; } });
 
 window.addEventListener("keydown", (e) => {
+  // leave browser shortcuts (ctrl+R, ctrl+F...) alone, and let Enter and Space press
+  // whatever link or button has focus instead of launching
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const on = e.target as Element;
+  if (e.key === "Enter" && on.closest?.("a, button, input, select, textarea")) return;
+  if (e.key === " " && on.closest?.("button, input, select, textarea")) return;
   const k = e.key.toLowerCase();
   const flying = scene.flight?.outcome === "flying";
   if (k === "f") fast = true;
@@ -200,8 +225,10 @@ function touchAim() {
   if (scene.flight) reset();
 }
 
-retryBtn.addEventListener("click", reset);
-nextBtn.addEventListener("click", () => loadLevel(levelIndex + 1));
+// after a mouse click, hand the keys back to the game (Space launches); keyboard users keep their place
+const letGo = (e: MouseEvent) => { if (e.detail > 0) (e.currentTarget as HTMLElement).blur(); };
+retryBtn.addEventListener("click", (e) => { reset(); letGo(e); });
+nextBtn.addEventListener("click", (e) => { loadLevel(levelIndex + 1); letGo(e); });
 
 // ---------- loop ----------
 // The canvas is sized by CSS (it keeps the plate's 10:6 shape); this only
@@ -243,6 +270,14 @@ function frame(now: number) {
 
 const fromHash = LEVELS.findIndex((l) => l.id === location.hash.slice(1));
 loadLevel(fromHash >= 0 ? fromHash : 0);
+// a plate's address typed or pasted into the address bar
+window.addEventListener("hashchange", () => {
+  const i = LEVELS.findIndex((l) => l.id === location.hash.slice(1));
+  if (i >= 0 && i !== levelIndex) loadLevel(i);
+});
+// moving the window to a screen with a different pixel density doesn't resize the canvas
+const watchDensity = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => { resize(); watchDensity(); }, { once: true });
+watchDensity();
 resize();
 requestAnimationFrame(frame);
 
